@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<!--
+    Phone version of Ainara's Com-Ring interface.
+    Visual language (ring states, glow, pulse) adapted from
+    polaris/components/com-ring.css — "Com-Ring Interface Design by
+    Rubén Gómez - Ainara/Polaris Project (ainara.app)", CC BY 4.0.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#060913">
+<link rel="manifest" href="/talk-manifest.json">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>Ainara</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #060913;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  .stage {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+  }
+  .brand-mark {
+    position: absolute; top: calc(env(safe-area-inset-top) + 14px);
+    left: 50%; transform: translateX(-50%);
+    height: 36px; width: auto; pointer-events: none;
+    filter: drop-shadow(0 0 10px rgba(232,180,60,0.25));
+  }
+  .provider {
+    position: absolute; top: calc(env(safe-area-inset-top) + 56px);
+    left: 50%; transform: translateX(-50%);
+    color: rgba(255,255,255,0.35);
+    font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+    background: none; border: 0; padding: 4px 12px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .provider .model { font-size: 9.5px; letter-spacing: 0.05em; text-transform: none;
+    color: rgba(232,180,60,0.6); min-height: 11px; }
+  .provider .model::after { content: " ▾"; font-size: 8px; opacity: .7; }
+  .provider .model:empty::after { content: ""; }
+  .provider.voice { top: calc(env(safe-area-inset-top) + 96px); padding: 2px 12px; }
+  .provider.voice .model { color: rgba(255,255,255,0.4); }
+  .sheet h3.sub { margin-top: 14px; }
+  .model-row .tag { margin-left: auto; font-size: 11px; color: rgba(255,255,255,0.35); }
+  .sheet-back { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 40;
+    display: none; }
+  .sheet-back.open { display: block; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 70vh; overflow-y: auto;
+    background: #0d1322; border-top: 1px solid rgba(255,255,255,0.12);
+    border-radius: 18px 18px 0 0; padding: 14px 16px calc(env(safe-area-inset-bottom) + 18px); }
+  .sheet h3 { margin: 4px 4px 12px; font-size: 12px; font-weight: 500; letter-spacing: .08em;
+    text-transform: uppercase; color: rgba(255,255,255,0.45); }
+  .model-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.85); border-radius: 12px; padding: 13px 14px; margin-bottom: 8px;
+    font-size: 15px; cursor: pointer; }
+  .model-row .dot { width: 8px; height: 8px; border-radius: 50%; background: transparent;
+    border: 1px solid rgba(255,255,255,0.25); flex: none; }
+  .model-row.current { border-color: rgba(232,180,60,0.45); }
+  .model-row.current .dot { background: #e8b43c; border-color: #e8b43c; }
+  .model-row .ctx { margin-left: auto; font-size: 11px; color: rgba(255,255,255,0.35); }
+  .model-row:disabled { opacity: .5; }
+  .sheet .note { font-size: 12px; color: rgba(255,255,255,0.4); padding: 6px 4px; }
+  .ring-wrap { position: relative; width: 200px; height: 200px;
+    display: flex; align-items: center; justify-content: center; }
+  .ring {
+    width: 160px; height: 160px; border-radius: 50%;
+    border: 6px solid rgba(255,255,255,0.85);
+    position: relative;
+    transition: box-shadow 0.15s ease-out, border-color 0.3s ease;
+  }
+  .inner {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: rgba(255,255,255,0.85);
+    box-shadow: 0 0 15px rgba(255,255,255,0.8);
+    opacity: 0; transition: opacity 0.15s ease-out;
+  }
+  .hint {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,0.9); font-size: 13px; letter-spacing: 0.04em;
+    pointer-events: none; opacity: 0.8;
+  }
+
+  .ring.recording { animation: pulse 1.6s infinite; border-color: #fff;
+    box-shadow: 0 0 20px rgba(255,255,255,0.35); }
+  .ring.recording .inner { opacity: 0.25; }
+
+  .ring.thinking { animation: fluctuate 1.6s ease-in-out infinite; border-color: rgba(255,255,255,0.7); }
+
+  .ring.speaking {
+    animation: pulse 1.8s infinite;
+    border-color: #fff;
+    box-shadow: 0 0 10px rgba(255,255,255,0.7), 0 0 24px rgba(255,255,255,0.45),
+      inset 0 0 12px rgba(255,255,255,0.5);
+  }
+
+  @keyframes pulse {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.05); opacity: 0.85; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes fluctuate {
+    0% { opacity: 1; box-shadow: 0 0 18px rgba(255,255,255,0.4); }
+    50% { opacity: 0.45; box-shadow: 0 0 8px rgba(255,255,255,0.15); }
+    100% { opacity: 1; box-shadow: 0 0 18px rgba(255,255,255,0.4); }
+  }
+
+  .status {
+    margin-top: 34px; min-height: 20px; max-width: 86vw;
+    color: rgba(255,255,255,0.75); font-size: 14px; text-align: center;
+    text-shadow: 0 0 10px rgba(255,255,255,0.25);
+  }
+  .status.heard { color: rgba(255,255,255,0.45); font-style: italic; }
+
+  .footer {
+    position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px);
+    display: flex; gap: 22px; align-items: center;
+  }
+  .iconbtn {
+    width: 40px; height: 40px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.04);
+    display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,0.55); font-size: 16px;
+  }
+
+  /* apps: an arc of small tiles around the top of the talk ring. They live
+     inside .ring-wrap, so they follow the ring wherever it sits, and the
+     space under the ring stays free for what Ainara says. */
+  .apps { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+  .apps:empty { display: none; }
+  .app {
+    position: absolute; left: 0; top: 0; width: 64px;
+    transform: translate(calc(-50% + var(--x, 0px)), calc(-50% + var(--y, 0px)));
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    background: none; border: 0; padding: 0; cursor: pointer;
+  }
+  .app .tile {
+    width: 38px; height: 38px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: linear-gradient(160deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
+    box-shadow: 0 1px 0 rgba(255,255,255,0.06) inset;
+    display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,0.7);
+  }
+  .app .tile svg { width: 18px; height: 18px; }
+  .app .tile .letter { font-size: 15px; font-weight: 600; }
+  .app .label { font-size: 9px; letter-spacing: 0.03em; color: rgba(255,255,255,0.5); white-space: nowrap; }
+  .app:active .tile { background: rgba(255,255,255,0.14); }
+
+  .keyboard-row { display: none; position: absolute; bottom: calc(env(safe-area-inset-bottom) + 76px);
+    width: 86vw; max-width: 420px; }
+  .keyboard-row.open { display: flex; gap: 8px; }
+  .keyboard-row input {
+    flex: 1; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 20px; padding: 10px 16px; color: #fff; font-size: 15px; outline: none;
+  }
+  .keyboard-row button {
+    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 20px; padding: 0 16px; font-size: 14px;
+  }
+
+  .keyoverlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.9);
+    display: flex; align-items: center; justify-content: center; flex-direction: column;
+    gap: 14px; padding: 24px; text-align: center; z-index: 10;
+  }
+  .keyoverlay.hidden { display: none; }
+  .keyoverlay input {
+    width: 86vw; max-width: 420px; background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 12px;
+    color: #fff; font-size: 14px; text-align: center; outline: none;
+  }
+  .keyoverlay button {
+    background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3);
+    color: #fff; border-radius: 10px; padding: 10px 22px; font-size: 14px;
+  }
+  .keyoverlay p { color: rgba(255,255,255,0.5); font-size: 12px; max-width: 320px; }
+
+  .iconbtn svg { width: 18px; height: 18px; }
+
+  /* ---- history panel (the phone version of Polaris's Tab view) ---- */
+  .history {
+    position: fixed; inset: 0; z-index: 5; background: #060913;
+    display: flex; flex-direction: column;
+    transform: translateY(100%); transition: transform 0.3s ease;
+  }
+  .history.open { transform: none; }
+  .history-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: calc(env(safe-area-inset-top) + 12px) 12px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .history-head .day {
+    flex: 1; text-align: center; color: rgba(255,255,255,0.85);
+    font-size: 15px; font-weight: 600;
+  }
+  .navbtn {
+    width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+    border: 1px solid rgba(255,255,255,0.15); background: transparent;
+    color: rgba(255,255,255,0.75); font-size: 20px; line-height: 1;
+    display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  .navbtn:disabled { opacity: 0.2; }
+  .history-body {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 16px 18px calc(env(safe-area-inset-bottom) + 28px);
+    color: rgba(255,255,255,0.82); font-size: 15px; line-height: 1.5;
+    user-select: text; -webkit-user-select: text; overflow-wrap: anywhere;
+  }
+  .history-body p { margin: 0 0 12px; }
+  .history-body h1, .history-body h2, .history-body h3, .history-body h4, .history-body h5, .history-body h6 {
+    font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;
+    color: rgba(255,255,255,0.45); margin: 20px 0 8px; font-weight: 600;
+  }
+  .history-body strong { color: #fff; }
+  .history-body code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .history-body pre {
+    background: rgba(255,255,255,0.06); padding: 10px 12px; border-radius: 8px;
+    font-size: 13px; white-space: pre-wrap; margin: 0 0 12px;
+  }
+  .history-body pre code { background: none; padding: 0; }
+  .history-body ul, .history-body ol { padding-left: 22px; margin: 0 0 12px; }
+  .history-body hr { border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 16px 0; }
+  .history-body a { color: #9ecbff; }
+  /* panels inside the history: a tap-to-open card, like the laptop's log */
+  .panel-card { margin: 4px 0 14px; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; background: rgba(255,255,255,0.04); overflow: hidden; }
+  .panel-head { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    background: none; border: 0; color: rgba(255,255,255,0.85); padding: 11px 14px; font-size: 14px; }
+  .panel-head svg { width: 18px; height: 18px; flex: none; color: rgba(255,255,255,0.65); }
+  .panel-head .hint2 { margin-left: auto; font-size: 11px; color: rgba(255,255,255,0.4); }
+  .panel-body { display: none; border-top: 1px solid rgba(255,255,255,0.08); }
+  .panel-card.open .panel-body { display: block; }
+  .panel-bar { display: flex; justify-content: flex-end; padding: 6px 8px; }
+  .panel-bar button { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+    color: rgba(255,255,255,0.8); border-radius: 8px; padding: 5px 10px; font-size: 12px; }
+  .panel-frame { display: block; width: 100%; height: 460px; border: 0; background: #060913; }
+  .panel-locked { color: rgba(255,255,255,0.45); font-size: 13px; margin: 4px 0 14px; }
+  /* search over the whole history */
+  .hist-search { display: none; padding: 8px 12px 6px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .hist-search.open { display: block; }
+  .hist-search input { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 12px; padding: 10px 14px; color: #fff; font-size: 16px; outline: none; }
+  .hist-search .tip { font-size: 11px; color: rgba(255,255,255,0.35); margin: 6px 4px 0; }
+  .sr { display: block; width: 100%; text-align: left; background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px;
+    color: rgba(255,255,255,0.82); font-size: 14px; line-height: 1.45; cursor: pointer; }
+  .sr .meta { display: block; font-size: 11px; letter-spacing: .03em; color: rgba(255,255,255,0.4); margin-bottom: 4px; }
+  .sr mark { background: rgba(232,180,60,0.35); color: #fff; border-radius: 3px; padding: 0 1px; }
+  .sr-more { display: block; margin: 6px auto 20px; background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14); color: rgba(255,255,255,0.8); border-radius: 10px; padding: 9px 16px; font-size: 13px; }
+  .flash { animation: flash 2.4s ease-out; }
+  @keyframes flash { 0%, 55% { background: rgba(232,180,60,0.22); } 100% { background: transparent; } }
+  .history-note { color: rgba(255,255,255,0.4); text-align: center; margin-top: 48px; font-size: 14px; }
+
+  /* ---- calendar panel: the real calendar page, opened like on the desktop ---- */
+  .cal-frame-wrap { flex: 1; position: relative; background: #fff; }
+  .cal-frame-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .iconbtn.hidden { display: none; }
+  .view-frame-wrap { flex: 1; position: relative; background: #060913; }
+  .view-frame-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <img class="brand-mark" src="/ainara-logo.png" alt="" aria-hidden="true">
+    <button class="provider" id="provider" type="button" aria-label="Choose model">
+      <span>Ainara</span><span class="model" id="modelName"></span>
+    </button>
+    <button class="provider voice" id="voiceBtn" type="button" aria-label="Choose voice">
+      <span class="model" id="voiceName"></span>
+    </button>
+    <div class="ring-wrap">
+      <div class="ring" id="ring">
+        <div class="inner" id="inner"></div>
+        <div class="hint" id="hint">tap to talk</div>
+      </div>
+      <div class="apps" id="apps"></div>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="keyboard-row" id="kbRow">
+      <input id="kbInput" type="text" placeholder="type instead…" autocomplete="off" autocapitalize="sentences">
+      <button id="kbSend">Send</button>
+    </div>
+    <div class="footer">
+      <div class="iconbtn" id="histOpen" title="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+      </div>
+      <div class="iconbtn" id="kbToggle" title="type instead">⌨</div>
+    </div>
+  </div>
+
+  <div class="sheet-back" id="modelBack">
+    <div class="sheet" id="modelSheet" role="dialog" aria-label="Choose model">
+      <h3>Model</h3>
+      <div id="modelList"></div>
+    </div>
+  </div>
+
+  <div class="sheet-back" id="voiceBack">
+    <div class="sheet" id="voiceSheet" role="dialog" aria-label="Choose voice">
+      <h3>Voice</h3>
+      <div id="voiceList"></div>
+    </div>
+  </div>
+
+  <div class="history" id="calendar" aria-hidden="true">
+    <div class="history-head">
+      <div class="day">Calendar</div>
+      <button class="navbtn" id="calClose" aria-label="close">&times;</button>
+    </div>
+    <div class="cal-frame-wrap" id="calWrap"></div>
+  </div>
+
+  <div class="history" id="view" aria-hidden="true">
+    <div class="history-head">
+      <div class="day" id="viewTitle"></div>
+      <button class="navbtn" id="viewClose" aria-label="close">&times;</button>
+    </div>
+    <div class="view-frame-wrap" id="viewWrap"></div>
+  </div>
+
+  <div class="history" id="history" aria-hidden="true">
+    <div class="history-head">
+      <button class="navbtn" id="histPrev" aria-label="previous day">&#8249;</button>
+      <div class="day" id="histDay">History</div>
+      <button class="navbtn" id="histNext" aria-label="next day">&#8250;</button>
+      <button class="navbtn" id="histSearchBtn" aria-label="search history">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      </button>
+      <button class="navbtn" id="histClose" aria-label="close">&times;</button>
+    </div>
+    <div class="hist-search" id="histSearch">
+      <input id="histQ" type="search" placeholder="Search history…" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="tip">"exact phrase" &nbsp;·&nbsp; -leave&nbsp;out &nbsp;·&nbsp; ~by&nbsp;meaning</div>
+    </div>
+    <div class="history-body" id="histBody"></div>
+  </div>
+
+  <div class="keyoverlay" id="keyOverlay">
+    <p>Paste the voice bridge key from the laptop<br>(<code>~/.config/ainara/voice_bridge_key.txt</code>)</p>
+    <input id="keyInput" type="text" placeholder="key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="keySave">Continue</button>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---- storage helpers ------------------------------------------------
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+  };
+
+  // ---- API key: ?key=... (first visit) -> localStorage, then scrub URL --
+  const KEY_NAME = "ainara_voice_key";
+  const urlParams = new URLSearchParams(location.search);
+  const urlKey = urlParams.get("key");
+  if (urlKey) {
+    store.set(KEY_NAME, urlKey);
+    history.replaceState({}, "", location.pathname);
+  }
+  let apiKey = store.get(KEY_NAME);
+
+  const keyOverlay = document.getElementById("keyOverlay");
+  const keyInput = document.getElementById("keyInput");
+  document.getElementById("keySave").addEventListener("click", () => {
+    const v = keyInput.value.trim();
+    if (!v) return;
+    store.set(KEY_NAME, v);
+    apiKey = v;
+    keyOverlay.classList.add("hidden");
+  });
+  if (!apiKey) {
+    keyOverlay.classList.remove("hidden");
+  } else {
+    keyOverlay.classList.add("hidden");
+  }
+
+  // ---- elements ---------------------------------------------------------
+  const ring = document.getElementById("ring");
+  const hint = document.getElementById("hint");
+  const statusEl = document.getElementById("status");
+  const kbToggle = document.getElementById("kbToggle");
+  const kbRow = document.getElementById("kbRow");
+  const kbInput = document.getElementById("kbInput");
+  const kbSend = document.getElementById("kbSend");
+
+  // ---- audio element + iOS "unlock" trick --------------------------------
+  const SILENT_WAV =
+    "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  const player = new Audio();
+  player.playsInline = true;
+  // 0.35s of silence (8-bit PCM, 128 = silent) used to wake iOS audio output.
+  function makeSilence(sec) {
+    const rate = 8000, n = Math.round(rate * sec);
+    const b = new ArrayBuffer(44 + n), v = new DataView(b);
+    const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true);
+    v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+  }
+  let PRIMER_URL = null;
+  try { PRIMER_URL = makeSilence(0.35); } catch (e) { PRIMER_URL = null; }
+  let lastClipEnd = 0;
+  let unlocked = false;
+  function unlockAudio() {
+    if (unlocked) return;
+    unlocked = true;
+    player.src = SILENT_WAV;
+    player.play().catch(() => {}).finally(() => player.pause());
+  }
+
+  // ---- state --------------------------------------------------------------
+  const STATE = { IDLE: "idle", RECORDING: "recording", THINKING: "thinking", SPEAKING: "speaking" };
+  let state = STATE.IDLE;
+  let mediaRecorder = null;
+  let chunks = [];
+  let speakQueue = [];
+  let playing = false;
+  let abortSpeaking = false;
+  // Each question is a "turn". Stopping bumps the turn number, so anything
+  // still arriving from the stopped turn is ignored (the phone's Esc).
+  let turn = 0;
+  let turnController = null;
+
+  function setState(s) {
+    state = s;
+    ring.classList.remove("recording", "thinking", "speaking");
+    if (s === STATE.RECORDING) { ring.classList.add("recording"); hint.textContent = "tap to send"; hint.style.opacity = 0.8; }
+    else if (s === STATE.THINKING) { ring.classList.add("thinking"); hint.textContent = "tap to stop"; hint.style.opacity = 0.5; }
+    else if (s === STATE.SPEAKING) { ring.classList.add("speaking"); hint.textContent = "tap to stop"; hint.style.opacity = 0.55; }
+    else { hint.textContent = "tap to talk"; hint.style.opacity = 0.8; }
+  }
+
+  function stopTalking() {
+    turn++;                                   // ignore the rest of this answer
+    if (turnController) { try { turnController.abort(); } catch (e) { /* ignore */ } }
+    turnController = null;
+    abortSpeaking = true;
+    speakQueue = [];
+    playing = false;
+    player.onended = player.onerror = null;
+    try { player.pause(); } catch (e) { /* ignore */ }
+    setState(STATE.IDLE);
+    setStatus("stopped");
+    setTimeout(() => { if (state === STATE.IDLE && statusEl.textContent === "stopped") setStatus(""); }, 1500);
+  }
+
+  function setStatus(text, opts) {
+    statusEl.textContent = text || "";
+    statusEl.classList.toggle("heard", !!(opts && opts.heard));
+  }
+
+  // ---- mic recording --------------------------------------------------
+  function pickMimeType() {
+    const candidates = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"];
+    for (const c of candidates) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c)) return c;
+    }
+    return "";
+  }
+
+  async function startRecording() {
+    unlockAudio();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = pickMimeType();
+      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      chunks = [];
+      mediaRecorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: mediaRecorder.mimeType || "audio/webm" });
+        sendAudio(blob);
+      };
+      mediaRecorder.start();
+      setState(STATE.RECORDING);
+      setStatus("listening…");
+    } catch (err) {
+      setStatus("mic unavailable — needs https, or check Settings → Safari → Microphone");
+    }
+  }
+
+  function stopRecording() {
+    if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
+  }
+
+  // ---- talking to the bridge -------------------------------------------
+  async function sendAudio(blob) {
+    setState(STATE.THINKING);
+    setStatus("…");
+    const form = new FormData();
+    const ext = (blob.type.split("/")[1] || "webm").split(";")[0];
+    form.append("audio", blob, `rec.${ext}`);
+    await talk(form);
+  }
+
+  async function sendText(text) {
+    setState(STATE.THINKING);
+    setStatus("…");
+    await talk(JSON.stringify({ text }), "application/json");
+  }
+
+  async function talk(body, contentType) {
+    const myTurn = ++turn;
+    turnController = new AbortController();
+    let resp;
+    try {
+      const headers = { Authorization: "Bearer " + apiKey };
+      if (contentType) headers["Content-Type"] = contentType;
+      resp = await fetch("/api/talk", { method: "POST", headers, body, signal: turnController.signal });
+    } catch (err) {
+      if (myTurn !== turn) return;            // stopped by the user
+      setState(STATE.IDLE);
+      setStatus("can't reach the laptop — check Tailscale");
+      return;
+    }
+    if (resp.status === 401) {
+      setState(STATE.IDLE);
+      setStatus("key rejected — re-open the setup link");
+      store.set(KEY_NAME, "");
+      keyOverlay.classList.remove("hidden");
+      return;
+    }
+    if (!resp.ok || !resp.body) {
+      setState(STATE.IDLE);
+      let msg = "something went wrong";
+      try { msg = (await resp.json()).error || msg; } catch (e) { /* ignore */ }
+      setStatus(msg);
+      return;
+    }
+    if (myTurn !== turn) return;
+    abortSpeaking = false;
+    await readStream(resp.body, myTurn);
+  }
+
+  async function readStream(body, myTurn) {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (myTurn !== turn) { try { reader.cancel(); } catch (e) { /* ignore */ } return; }
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line && myTurn === turn) handleEvent(JSON.parse(line));
+        }
+      }
+    } catch (err) {
+      if (myTurn !== turn) return;            // stopped by the user
+      setState(STATE.IDLE);
+      setStatus("connection dropped \u2014 tap to try again");
+    }
+  }
+
+  function handleEvent(ev) {
+    if (ev.t === "heard") {
+      setStatus('"' + ev.text + '"', { heard: true });
+    } else if (ev.t === "thinking") {
+      setState(STATE.THINKING);
+      if (ev.skill === "deep_recall") setStatus("Searching our history\u2026");
+    } else if (ev.t === "speak") {
+      speakQueue.push(ev);
+      pumpSpeakQueue();
+    } else if (ev.t === "text") {
+      setState(STATE.THINKING);
+      setStatus(ev.text);
+    } else if (ev.t === "calendar") {
+      openCalendar(ev.data);
+    } else if (ev.t === "view") {
+      openView(ev.name, ev.title, ev.data);
+    } else if (ev.t === "done") {
+      if (!speakQueue.length && !playing) finishTurn();
+    } else if (ev.t === "error") {
+      setState(STATE.IDLE);
+      setStatus(ev.message || "something went wrong");
+      speakQueue = [];
+    }
+  }
+
+  function pumpSpeakQueue() {
+    if (playing || !speakQueue.length || abortSpeaking) return;
+    playing = true;
+    const ev = speakQueue.shift();
+    setState(STATE.SPEAKING);
+    setStatus(ev.text);
+    const url = ev.audio + "?key=" + encodeURIComponent(apiKey);
+    const startReal = () => {
+      player.onended = () => { playing = false; lastClipEnd = Date.now(); afterClip(); };
+      player.onerror = () => { playing = false; afterClip(); };
+      player.src = url;
+      player.play().catch(() => { playing = false; afterClip(); });
+    };
+    // Cold start (first clip, or a pause since the last one): iOS needs a
+    // moment to wake the audio output and swallows the first words. Play a
+    // short silent clip first so the output is awake when she speaks.
+    if (PRIMER_URL && Date.now() - lastClipEnd > 1500) {
+      const t = turn;
+      player.onended = player.onerror = () => { if (t !== turn || abortSpeaking) return; startReal(); };
+      player.src = PRIMER_URL;
+      player.play().catch(() => { if (t === turn && !abortSpeaking) startReal(); });
+    } else {
+      startReal();
+    }
+  }
+
+  function afterClip() {
+    if (abortSpeaking) { speakQueue = []; finishTurn(); return; }
+    if (speakQueue.length) { pumpSpeakQueue(); }
+    else { finishTurn(); }
+  }
+
+  function finishTurn() {
+    setState(STATE.IDLE);
+    setTimeout(() => { if (state === STATE.IDLE) setStatus(""); }, 2500);
+  }
+
+  // ---- ring tap handling --------------------------------------------------
+  ring.addEventListener("click", () => {
+    if (!apiKey) { keyOverlay.classList.remove("hidden"); return; }
+    if (state === STATE.IDLE) {
+      startRecording();
+    } else if (state === STATE.RECORDING) {
+      stopRecording();
+    } else if (state === STATE.SPEAKING || state === STATE.THINKING) {
+      // the phone's Esc: stop her talking (or cancel before she starts)
+      stopTalking();
+    }
+  });
+
+  // ---- keyboard fallback ----------------------------------------------
+  kbToggle.addEventListener("click", () => {
+    kbRow.classList.toggle("open");
+    if (kbRow.classList.contains("open")) kbInput.focus();
+  });
+  function sendTyped() {
+    const v = kbInput.value.trim();
+    if (!v) return;
+    kbInput.value = "";
+    kbRow.classList.remove("open");
+    setStatus('"' + v + '"', { heard: true });
+    sendText(v);
+  }
+  kbSend.addEventListener("click", sendTyped);
+  kbInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendTyped(); });
+
+  // ---- history (the phone version of Polaris's Tab view) --------------
+  const histEl = document.getElementById("history");
+  const histBody = document.getElementById("histBody");
+  const histDay = document.getElementById("histDay");
+  const histPrev = document.getElementById("histPrev");
+  const histNext = document.getElementById("histNext");
+  let histDate = null;      // YYYY-MM-DD currently shown
+  let histBusy = false;
+  const EMPTY_DAY = "_No messages for this day._";
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function inlineMd(s) {
+    s = esc(s);
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>");
+    s = s.replace(/(^|[^\w])_([^_\s][^_]*?)_(?!\w)/g, "$1<em>$2</em>");
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return autolink(s);
+  }
+  // Bare web addresses become tappable too. Runs on already-escaped text and
+  // skips anything inside an existing link or code span; http(s) only.
+  function autolink(html) {
+    return html.split(/(<a\b[^>]*>.*?<\/a>|<code>.*?<\/code>)/g).map((seg, i) => i % 2 ? seg :
+      seg.replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<>"'`])*[^\s<>"'`.,;:!?\]&]/g, (u) => {
+        let tail = "";
+        // a closing bracket that has no opening one belongs to the sentence
+        while (u.endsWith(")") && (u.match(/\)/g) || []).length > (u.match(/\(/g) || []).length) { tail = ")" + tail; u = u.slice(0, -1); }
+        return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>' + tail;
+      })).join("");
+  }
+  // Small, escape-first markdown renderer: nothing in the history is ever
+  // inserted as raw HTML.
+  function renderMd(md) {
+    const out = [];
+    let para = [], list = null, fence = null;
+    const flushPara = () => { if (para.length) { out.push("<p>" + para.join("<br>") + "</p>"); para = []; } };
+    const flushList = () => { if (list) { out.push(`<${list.tag}>` + list.items.map((i) => `<li>${i}</li>`).join("") + `</${list.tag}>`); list = null; } };
+    for (const line of md.split("\n")) {
+      if (fence !== null) {
+        if (/^\s*```/.test(line)) { out.push("<pre><code>" + esc(fence.join("\n")) + "</code></pre>"); fence = null; }
+        else fence.push(line);
+        continue;
+      }
+      if (/^\s*```/.test(line)) { flushPara(); flushList(); fence = []; continue; }
+      let m;
+      if (!line.trim()) { flushPara(); flushList(); continue; }
+      if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flushPara(); flushList(); out.push(`<h${m[1].length}>${inlineMd(m[2])}</h${m[1].length}>`); continue; }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); continue; }
+      if ((m = line.match(/^\s*([-*+]|\d+\.)\s+(.*)$/))) {
+        flushPara();
+        const tag = /\d/.test(m[1]) ? "ol" : "ul";
+        if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; }
+        list.items.push(inlineMd(m[2]));
+        continue;
+      }
+      flushList();
+      para.push(inlineMd(line));
+    }
+    if (fence !== null) out.push("<pre><code>" + esc(fence.join("\n")) + "</code></pre>");
+    flushPara(); flushList();
+    return out.join("");
+  }
+
+  // ---- panels in the history ------------------------------------------
+  // Ainara's log stores each screen she opened as a line
+  // "_orakle_nexus_data_|{component_path, data}". The laptop turns those into
+  // real panels; here each becomes a card that opens the same screen with the
+  // same saved data. Only screens this phone already has, and the same
+  // gates as live: the Vault never opens from here, the Server screen only
+  // for the Sentinel, the Comeback only when it was asked for.
+  let appInfo = {};   // component name -> {title, icon}, filled by renderApps
+  function panelFromNexus(nexus) {
+    if (!nexus || typeof nexus !== "object") return null;
+    const comp = String(nexus.component_path || "");
+    let data = nexus.data || {};
+    if (data && typeof data.result === "object" && data.result) data = data.result;
+    if (comp.endsWith("/ToolsCalendar/index.html")) {
+      return appInfo.calendar ? { kind: "calendar", title: "Calendar", icon: "calendar", data } : null;
+    }
+    // The chart screen of the Ataria Nexus app (its candles may be stored
+    // aside and referenced by id; they are fetched when the card is opened).
+    const cm = comp.match(/^\/nexus\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/(ChartsCandles)\/index\.html$/);
+    if (cm) {
+      const ref = /^[0-9a-f]{64}$/.test(nexus.data_ref || "") ? nexus.data_ref : null;
+      return { kind: "view", name: cm[1], title: "Chart", icon: "chart", data, ref };
+    }
+    const m = comp.match(/\/user_skills\/components\/([A-Za-z0-9_]+)\/index\.html$/);
+    if (!m) return null;
+    const name = m[1];
+    if (name === "ToolsPasswords") return { kind: "locked" };
+    const info = appInfo[name];
+    if (!info) return null;
+    if (name === "ToolsApiStatus" && !(data && data.machine === "sentinel")) return null;
+    if (name === "ToolsDiet") {
+      if (!(data && data.view === "comeback")) return null;
+      data = {};
+    }
+    return { kind: "view", name, title: info.title, icon: info.icon, data };
+  }
+  function extractPanels(md) {
+    const panels = [];
+    const out = [];
+    for (const line of md.split("\n")) {
+      const m = line.match(/^_orakle_([a-z_]+)_\|(.*)$/);
+      if (!m) { out.push(line); continue; }
+      if (m[1] !== "nexus_data") continue;       // loading signals etc.
+      let nexus; try { nexus = JSON.parse(m[2]); } catch (e) { continue; }
+      const panel = panelFromNexus(nexus);
+      if (!panel) continue;
+      panels.push(panel);
+      out.push("", "@@PANEL:" + (panels.length - 1) + "@@", "");
+    }
+    return { md: out.join("\n"), panels };
+  }
+  // A panel whose data was stored aside: fetch it once, when first needed.
+  async function panelData(panel) {
+    if (panel.ref && !panel.loaded) {
+      panel.loaded = true;
+      try {
+        const r = await fetch("/api/attachment/" + panel.ref, { headers: { Authorization: "Bearer " + apiKey } });
+        if (r.ok) panel.data = await r.json();
+      } catch (e) { /* the screen opens empty */ }
+    }
+    return panel.data;
+  }
+  function openPanelFull(panel) {
+    closeHistory();
+    setTimeout(async () => {
+      if (panel.kind === "calendar") openCalendar(panel.data);
+      else openView(panel.name, panel.title, await panelData(panel));
+    }, 330);
+  }
+  function buildPanelCard(panel) {
+    if (panel.kind === "locked") {
+      const d = document.createElement("div");
+      d.className = "panel-locked";
+      d.textContent = "🔒 Vault opened";
+      return d;
+    }
+    const card = document.createElement("div");
+    card.className = "panel-card";
+    const head = document.createElement("button");
+    head.type = "button"; head.className = "panel-head";
+    const svg = APP_ICONS[panel.icon];
+    if (svg) head.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + svg + "</svg>";
+    const t = document.createElement("span"); t.textContent = panel.title;
+    const hint = document.createElement("span"); hint.className = "hint2";
+    hint.textContent = panel.kind === "calendar" ? "open" : "tap to show";
+    head.append(t, hint);
+    card.appendChild(head);
+    if (panel.kind === "calendar") { head.addEventListener("click", () => openPanelFull(panel)); return card; }
+    const body = document.createElement("div"); body.className = "panel-body";
+    const bar = document.createElement("div"); bar.className = "panel-bar";
+    const full = document.createElement("button"); full.type = "button"; full.textContent = "Full screen";
+    full.addEventListener("click", () => openPanelFull(panel));
+    bar.appendChild(full); body.appendChild(bar); card.appendChild(body);
+    let frame = null;
+    head.addEventListener("click", () => {
+      const open = card.classList.toggle("open");
+      hint.textContent = open ? "hide" : "tap to show";
+      if (open && !frame) {
+        frame = document.createElement("iframe");
+        frame.className = "panel-frame"; frame.title = panel.title;
+        frame.setAttribute("allow", "camera");
+        frame.addEventListener("load", async () => {
+          const d = await panelData(panel);
+          try { frame.contentWindow.postMessage(skillPayload(d), location.origin); } catch (e) { /* ignore */ }
+        });
+        frame.src = "/view/" + panel.name + "/?key=" + encodeURIComponent(apiKey);
+        body.appendChild(frame);
+      }
+    });
+    return card;
+  }
+  function mountPanels(root, panels) {
+    for (const p of root.querySelectorAll("p")) {
+      const m = p.textContent.trim().match(/^@@PANEL:(\d+)@@$/);
+      if (m && panels[+m[1]]) p.replaceWith(buildPanelCard(panels[+m[1]]));
+    }
+  }
+
+  function shiftDay(iso, delta) {
+    const d = new Date(iso + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+  function dayLabel(iso) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (iso === today) return "Today";
+    if (iso === shiftDay(today, -1)) return "Yesterday";
+    const d = new Date(iso + "T12:00:00Z");
+    const opts = { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" };
+    if (iso.slice(0, 4) !== today.slice(0, 4)) opts.year = "numeric";
+    return d.toLocaleDateString(undefined, opts);
+  }
+  function histNote(text) {
+    histBody.innerHTML = "";
+    const p = document.createElement("div");
+    p.className = "history-note";
+    p.textContent = text;
+    histBody.appendChild(p);
+  }
+
+  async function fetchDay(date) {
+    const url = "/api/history" + (date ? "?date=" + encodeURIComponent(date) : "");
+    const resp = await fetch(url, { headers: { Authorization: "Bearer " + apiKey } });
+    let data = {};
+    try { data = await resp.json(); } catch (e) { /* not JSON */ }
+    if (resp.status === 401) throw new Error("key rejected — re-open the setup link");
+    if (!resp.ok) throw new Error(data.error || "couldn't load history");
+    return data;
+  }
+
+  // direction: 0 = latest day, -1 = older, +1 = newer. Empty days are
+  // skipped so prev/next always land on a day that has messages.
+  async function loadHistory(direction, exactDate, focusTime) {
+    if (histBusy) return;
+    histBusy = true;
+    histPrev.disabled = histNext.disabled = true;
+    if (!direction && !focusTime) histNote("loading…");
+    try {
+      let data = await fetchDay(exactDate ? exactDate : direction ? shiftDay(histDate, direction) : null);
+      for (let hops = 0; hops < 366; hops++) {
+        const empty = (data.history || "").includes(EMPTY_DAY);
+        const more = direction < 0 ? data.has_previous : data.has_next;
+        if (!direction || !empty || !more) break;
+        data = await fetchDay(shiftDay(data.date, direction));
+      }
+      histDate = data.date || histDate;
+      histDay.textContent = histDate ? dayLabel(histDate) : "History";
+      const md = (data.history || "")
+        .replace(/^\s*<h3>[^<]*<\/h3>\s*/, "")
+        .replace(/^\s*# Chat History\s*/, "")
+        .replace(EMPTY_DAY, "")
+        .trim();
+      if (!md || /^No history found\.?$/.test(md)) histNote("No conversation on this day yet.");
+      else {
+        const ex = extractPanels(md);
+        histBody.innerHTML = renderMd(ex.md);
+        mountPanels(histBody, ex.panels);
+      }
+      // Latest day opens at the newest message; other days at the start.
+      histBody.scrollTop = direction ? 0 : histBody.scrollHeight;
+      if (focusTime) focusMessage(focusTime);
+      histPrev.disabled = !data.has_previous;
+      histNext.disabled = !data.has_next;
+    } catch (err) {
+      histNote(err.message || "couldn't load history");
+      histPrev.disabled = !histDate;
+      histNext.disabled = !histDate;
+    } finally {
+      histBusy = false;
+    }
+  }
+
+  // ---- search over the whole history ------------------------------------
+  const histSearchEl = document.getElementById("histSearch");
+  const histQ = document.getElementById("histQ");
+  let searchOn = false, searchTimer = null, searchSeq = 0, searchOffset = 0, searchTerms = [];
+
+  function focusMessage(time) {
+    for (const c of histBody.querySelectorAll("code")) {
+      if (c.textContent.trim() !== time) continue;
+      // Several messages share one paragraph (joined by <br>), so wrap just
+      // this message's line and mark that.
+      const row = document.createElement("span");
+      c.parentNode.insertBefore(row, c);
+      let n = c;
+      while (n && !(n.nodeName === "BR")) { const next = n.nextSibling; row.appendChild(n); n = next; }
+      row.style.display = "block";
+      row.scrollIntoView({ block: "center" });
+      row.classList.add("flash");
+      return;
+    }
+  }
+  function queryTerms(q) {
+    const terms = [];
+    q = q.replace(/^\s*~/, "");
+    q = q.replace(/"([^"]*)"/g, (_, ph) => { if (ph.trim()) terms.push(ph.trim()); return " "; });
+    for (const w of q.split(/\s+/)) if (w && !w.startsWith("-")) terms.push(w);
+    return terms;
+  }
+  function snippet(text, terms) {
+    const flat = text.replace(/\s+/g, " ").trim();
+    const lower = flat.toLowerCase();
+    let at = -1;
+    for (const t of terms) { const i = lower.indexOf(t.toLowerCase()); if (i >= 0 && (at < 0 || i < at)) at = i; }
+    let start = at > 70 ? at - 70 : 0;
+    if (start > 0) { const sp = flat.indexOf(" ", start); if (sp > 0 && sp < at) start = sp + 1; }
+    let piece = flat.slice(start, start + 220);
+    const span = document.createDocumentFragment();
+    if (start > 0) span.append("… ");
+    const rx = terms.length ? new RegExp("(" + terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "ig") : null;
+    if (!rx) span.append(piece);
+    else piece.split(rx).forEach((part, i) => {
+      if (i % 2) { const m = document.createElement("mark"); m.textContent = part; span.append(m); }
+      else span.append(part);
+    });
+    if (start + 220 < flat.length) span.append(" …");
+    return span;
+  }
+  function renderResults(rows, append) {
+    if (!append) histBody.innerHTML = "";
+    histBody.querySelector(".sr-more")?.remove();
+    for (const r of rows) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "sr";
+      const d = new Date(r.timestamp.slice(0, 10) + "T12:00:00Z");
+      const meta = document.createElement("span"); meta.className = "meta";
+      meta.textContent = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
+        + " · " + r.timestamp.slice(11, 16) + " · " + (r.role === "user" ? "You" : r.role === "assistant" ? "Ainara" : (r.role || ""));
+      b.append(meta, snippet(r.content, searchTerms));
+      b.addEventListener("click", () => {
+        closeSearch(true);
+        loadHistory(0, r.timestamp.slice(0, 10), r.timestamp.slice(11, 19));
+      });
+      histBody.appendChild(b);
+    }
+  }
+  async function runSearch(append) {
+    const q = histQ.value.trim();
+    if (q.replace(/^~/, "").trim().length < 2) { if (!append) histNote("Type at least two letters."); return; }
+    const mine = ++searchSeq;
+    if (!append) { searchOffset = 0; searchTerms = queryTerms(q); histNote("searching…"); }
+    try {
+      const r = await fetch("/api/history/search?q=" + encodeURIComponent(q) + "&offset=" + searchOffset,
+        { headers: { Authorization: "Bearer " + apiKey } });
+      const data = await r.json();
+      if (mine !== searchSeq) return;               // a newer search is running
+      if (!r.ok) throw new Error(data.error || "search failed");
+      searchOffset = data.next_offset || searchOffset;
+      if (!data.results.length && !append) { histNote("Nothing found."); return; }
+      renderResults(data.results, append);
+      if (data.more) {
+        const more = document.createElement("button");
+        more.type = "button"; more.className = "sr-more"; more.textContent = "More results";
+        more.addEventListener("click", () => { more.disabled = true; runSearch(true); });
+        histBody.appendChild(more);
+      }
+      if (!append) histBody.scrollTop = 0;
+    } catch (err) {
+      if (mine === searchSeq) histNote(err.message || "search failed");
+    }
+  }
+  function openSearch() {
+    searchOn = true;
+    histSearchEl.classList.add("open");
+    histPrev.disabled = histNext.disabled = true;
+    histQ.focus();
+  }
+  function closeSearch(keepView) {
+    searchOn = false; searchSeq++;
+    histSearchEl.classList.remove("open");
+    histQ.value = ""; histQ.blur();
+    if (!keepView) loadHistory(0);
+  }
+  document.getElementById("histSearchBtn").addEventListener("click", () => (searchOn ? closeSearch(false) : openSearch()));
+  histQ.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(false), 400); });
+  histQ.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(searchTimer); runSearch(false); histQ.blur(); } });
+
+  function openHistory() {
+    if (!apiKey) { keyOverlay.classList.remove("hidden"); return; }
+    histEl.classList.add("open");
+    histEl.setAttribute("aria-hidden", "false");
+    loadHistory(0);
+  }
+  function closeHistory() {
+    if (searchOn) { searchOn = false; searchSeq++; histSearchEl.classList.remove("open"); histQ.value = ""; }
+    histEl.classList.remove("open");
+    histEl.setAttribute("aria-hidden", "true");
+  }
+  document.getElementById("histOpen").addEventListener("click", openHistory);
+  document.getElementById("histClose").addEventListener("click", closeHistory);
+  histPrev.addEventListener("click", () => loadHistory(-1));
+  histNext.addEventListener("click", () => loadHistory(1));
+
+  // ---- calendar (opens like it does on the desktop) -------------------
+  // When Ainara's calendar skill runs, she sends the skill's result; the
+  // calendar page jumps to that date/view when it's posted in, exactly as
+  // Polaris does on the laptop. The page is only loaded while the panel is
+  // open, so it isn't polling in the background.
+  const calEl = document.getElementById("calendar");
+  const calWrap = document.getElementById("calWrap");
+  let calFrame = null;
+  let calLoaded = false;
+  let calPending = null;
+
+  // Exactly what Polaris does (document-view.js): skill results arrive
+  // wrapped as {result: ...}, and the screen gets the unwrapped payload.
+  function skillPayload(data) {
+    return (data && typeof data === "object" && data.result) || data;
+  }
+
+  function postToCalendar(data) {
+    if (!data || !calFrame || !calLoaded) return;
+    try { calFrame.contentWindow.postMessage(skillPayload(data), location.origin); } catch (e) { /* ignore */ }
+  }
+
+  function openCalendar(data) {
+    if (!apiKey) { keyOverlay.classList.remove("hidden"); return; }
+    calEl.classList.add("open");
+    calEl.setAttribute("aria-hidden", "false");
+    if (!calFrame) {
+      calLoaded = false;
+      calPending = data || null;
+      calFrame = document.createElement("iframe");
+      calFrame.title = "Calendar";
+      calFrame.addEventListener("load", () => {
+        calLoaded = true;
+        const pending = calPending;
+        calPending = null;
+        postToCalendar(pending);
+      });
+      calFrame.src = "/calendar?key=" + encodeURIComponent(apiKey);
+      calWrap.appendChild(calFrame);
+    } else if (data) {
+      if (calLoaded) postToCalendar(data);
+      else calPending = data;
+    }
+  }
+
+  function closeCalendar() {
+    calEl.classList.remove("open");
+    calEl.setAttribute("aria-hidden", "true");
+    if (calFrame) { calFrame.remove(); calFrame = null; calLoaded = false; calPending = null; }
+  }
+
+  // ---- skill views (movies, ...): the skill's own desktop screen ------
+  // Same as Polaris: load the component, then post Ainara's result into it.
+  const viewEl = document.getElementById("view");
+  const viewWrap = document.getElementById("viewWrap");
+  const viewTitle = document.getElementById("viewTitle");
+  let viewFrame = null, viewName = null, viewLoaded = false, viewPending = null;
+
+  function postToView(data) {
+    if (!data || !viewFrame || !viewLoaded) return;
+    try { viewFrame.contentWindow.postMessage(skillPayload(data), location.origin); } catch (e) { /* ignore */ }
+  }
+
+  function openView(name, title, data) {
+    if (!apiKey || !/^[A-Za-z0-9_]+$/.test(name || "")) return;
+    viewTitle.textContent = title || name;
+    viewEl.classList.add("open");
+    viewEl.setAttribute("aria-hidden", "false");
+    if (viewFrame && viewName === name) {
+      if (viewLoaded) postToView(data); else viewPending = data;
+      return;
+    }
+    if (viewFrame) viewFrame.remove();
+    viewName = name;
+    viewLoaded = false;
+    viewPending = data;
+    viewFrame = document.createElement("iframe");
+    viewFrame.title = title || name;
+    // The vault unlocks with Face ID (a passkey) and copies to the clipboard.
+    viewFrame.setAttribute("allow", "publickey-credentials-get; publickey-credentials-create; clipboard-write; camera");
+    viewFrame.addEventListener("load", () => {
+      viewLoaded = true;
+      const pending = viewPending;
+      viewPending = null;
+      postToView(pending);
+    });
+    viewFrame.src = "/view/" + name + "/?key=" + encodeURIComponent(apiKey);
+    viewWrap.appendChild(viewFrame);
+  }
+
+  function closeView() {
+    viewEl.classList.remove("open");
+    viewEl.setAttribute("aria-hidden", "true");
+    if (viewFrame) { viewFrame.remove(); viewFrame = null; viewName = null; viewLoaded = false; viewPending = null; }
+  }
+  document.getElementById("viewClose").addEventListener("click", closeView);
+
+  // A skill screen can ask to be closed, as on the desktop (#28):
+  // it posts {type: "ainara:close-documents"} to its parent.
+  window.addEventListener("message", (e) => {
+    if (!e.data || e.data.type !== "ainara:close-documents") return;
+    if (viewFrame && e.source === viewFrame.contentWindow) closeView();
+    else if (calFrame && e.source === calFrame.contentWindow) closeCalendar();
+  });
+
+  document.getElementById("calClose").addEventListener("click", closeCalendar);
+
+  // ---- model picker: tap the name under the logo ----------------------
+  const modelName = document.getElementById("modelName");
+  const modelBack = document.getElementById("modelBack");
+  const modelList = document.getElementById("modelList");
+  function shortModel(id) { return String(id || "").split("/").pop(); }
+  function fmtCtx(n) {
+    if (!n) return "";
+    return n >= 1000000 ? (n / 1000000).toFixed(n % 1000000 ? 1 : 0) + "M" : Math.round(n / 1000) + "k";
+  }
+  async function loadModels() {
+    const r = await fetch("/api/models", { headers: { Authorization: "Bearer " + apiKey } });
+    if (!r.ok) throw new Error("models");
+    return r.json();
+  }
+  async function refreshModelChip() {
+    if (!apiKey) return;
+    try { modelName.textContent = shortModel((await loadModels()).current); } catch (e) { /* chip stays empty */ }
+  }
+  function closeModelSheet() { modelBack.classList.remove("open"); }
+  async function openModelSheet() {
+    modelList.innerHTML = '<div class="note">Loading…</div>';
+    modelBack.classList.add("open");
+    let data;
+    try { data = await loadModels(); } catch (e) {
+      modelList.innerHTML = '<div class="note">Couldn\'t reach Ainara on the laptop.</div>';
+      return;
+    }
+    modelList.innerHTML = "";
+    for (const m of data.models || []) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "model-row" + (m.id === data.current ? " current" : "");
+      const dot = document.createElement("span"); dot.className = "dot";
+      const nm = document.createElement("span"); nm.textContent = m.name;
+      const cx = document.createElement("span"); cx.className = "ctx"; cx.textContent = fmtCtx(m.context);
+      b.append(dot, nm, cx);
+      b.addEventListener("click", async () => {
+        if (m.id === data.current) { closeModelSheet(); return; }
+        modelList.querySelectorAll("button").forEach((x) => (x.disabled = true));
+        nm.textContent = m.name + " — switching…";
+        try {
+          const r = await fetch("/api/model", { method: "POST",
+            headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ model: m.id }) });
+          const j = await r.json();
+          if (!r.ok || !j.success) throw new Error(j.error || "failed");
+          modelName.textContent = j.name;
+          closeModelSheet();
+        } catch (e) {
+          nm.textContent = m.name + " — couldn't switch";
+          modelList.querySelectorAll("button").forEach((x) => (x.disabled = false));
+        }
+      });
+      modelList.appendChild(b);
+    }
+  }
+  document.getElementById("provider").addEventListener("click", openModelSheet);
+  modelBack.addEventListener("click", (e) => { if (e.target === modelBack) closeModelSheet(); });
+  refreshModelChip();
+
+  // ---- voice picker: tap the voice name under the model ----------------
+  const voiceName = document.getElementById("voiceName");
+  const voiceBack = document.getElementById("voiceBack");
+  const voiceList = document.getElementById("voiceList");
+  const ACCENT = { us: "US", uk: "UK" };
+  async function loadVoices() {
+    const r = await fetch("/api/voices", { headers: { Authorization: "Bearer " + apiKey } });
+    if (!r.ok) throw new Error("voices");
+    return r.json();
+  }
+  function voiceLabel(data) {
+    const v = (data.voices || []).find((x) => x.id === data.current);
+    return v ? "voice: " + v.name + " · " + ACCENT[v.accent] : "";
+  }
+  async function refreshVoiceChip() {
+    if (!apiKey) return;
+    try { voiceName.textContent = voiceLabel(await loadVoices()); } catch (e) { /* chip stays empty */ }
+  }
+  function closeVoiceSheet() { voiceBack.classList.remove("open"); }
+  async function openVoiceSheet() {
+    voiceList.innerHTML = '<div class="note">Loading…</div>';
+    voiceBack.classList.add("open");
+    let data;
+    try { data = await loadVoices(); } catch (e) {
+      voiceList.innerHTML = '<div class="note">Couldn\'t reach Ainara.</div>';
+      return;
+    }
+    voiceList.innerHTML = "";
+    const groups = [["us", "English (US)"], ["uk", "English (UK)"]];
+    for (const [accent, title] of groups) {
+      const h = document.createElement("h3");
+      h.textContent = title; h.className = "sub";
+      voiceList.appendChild(h);
+      for (const v of (data.voices || []).filter((x) => x.accent === accent)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "model-row" + (v.id === data.current ? " current" : "");
+        const dot = document.createElement("span"); dot.className = "dot";
+        const nm = document.createElement("span"); nm.textContent = v.name;
+        const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = v.gender === "F" ? "female" : "male";
+        b.append(dot, nm, tg);
+        b.addEventListener("click", async () => {
+          if (v.id === data.current) { closeVoiceSheet(); return; }
+          voiceList.querySelectorAll("button").forEach((x) => (x.disabled = true));
+          nm.textContent = v.name + " — switching…";
+          try {
+            const r = await fetch("/api/voice", { method: "POST",
+              headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+              body: JSON.stringify({ voice: v.id }) });
+            const j = await r.json();
+            if (!r.ok || !j.success) throw new Error(j.error || "failed");
+            voiceName.textContent = "voice: " + j.name + " · " + ACCENT[j.accent];
+            closeVoiceSheet();
+          } catch (e) {
+            nm.textContent = v.name + " — couldn't switch";
+            voiceList.querySelectorAll("button").forEach((x) => (x.disabled = false));
+          }
+        });
+        voiceList.appendChild(b);
+      }
+    }
+    const cur = voiceList.querySelector(".model-row.current");
+    if (cur) cur.scrollIntoView({ block: "center" });
+  }
+  document.getElementById("voiceBtn").addEventListener("click", openVoiceSheet);
+  voiceBack.addEventListener("click", (e) => { if (e.target === voiceBack) closeVoiceSheet(); });
+  refreshVoiceChip();
+
+  // ---- app row: one icon per Ainara app this laptop has ----------------
+  const APP_ICONS = {
+    chart: '<path d="M7 3.5v3"/><rect x="5" y="6.5" width="4" height="8" rx=".6"/><path d="M7 14.5v4"/><path d="M17 5.5v3"/><rect x="15" y="8.5" width="4" height="7" rx=".6"/><path d="M17 15.5v4"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+    movies: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16"/><path d="M17 4v16"/><path d="M3 9h4"/><path d="M3 15h4"/><path d="M17 9h4"/><path d="M17 15h4"/>',
+    football: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4.3 3.1-1.6 5h-5.4l-1.6-5z"/><path d="M12 3v4.5"/><path d="M20.6 9.4l-4.3 1.2"/><path d="M17.3 19.3l-2.6-3.7"/><path d="M6.7 19.3l2.6-3.7"/><path d="M3.4 9.4l4.3 1.2"/>',
+    notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7"/><path d="M9 16h5"/>',
+    server: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><circle cx="8" cy="7.5" r=".8" fill="currentColor"/><circle cx="8" cy="16.5" r=".8" fill="currentColor"/>',
+    comeback: '<path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/><path d="M4 21h16"/>',
+    vault: '<path d="M12 3l7 3v6c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V6z"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/>',
+  };
+  const appsEl = document.getElementById("apps");
+
+  async function launchApp(app) {
+    if (app.id === "calendar") { openCalendar(null); return; }
+    openView(app.id, app.title, null);            // opens straight away
+    if (!app.launch) return;
+    try {
+      const r = await fetch("/api/app/" + encodeURIComponent(app.id) + "/open",
+        { method: "POST", headers: { Authorization: "Bearer " + apiKey } });
+      const data = await r.json();
+      if (viewName === app.id) openView(app.id, app.title, data);
+    } catch (e) {
+      if (viewName === app.id) openView(app.id, app.title, { success: false, error: "Couldn't reach Ainara on the laptop." });
+    }
+  }
+
+  function renderApps(apps) {
+    appsEl.innerHTML = "";
+    // Spread the tiles along an arc over the ring: 28 degrees apart, a
+    // bit tighter when there are many, and the radius shrinks on narrow
+    // screens so the end tiles never leave the screen.
+    appInfo = {};
+    for (const a of apps) appInfo[a.id] = { title: a.title, icon: a.icon };
+    const n = apps.length;
+    const step = n > 1 ? Math.min(28, 168 / (n - 1)) : 0;
+    const half = (step * (n - 1)) / 2;
+    const room = Math.max(60, window.innerWidth / 2 - 36);
+    const R = half > 0 ? Math.min(148, room / Math.sin((half * Math.PI) / 180)) : 148;
+    let idx = 0;
+    for (const app of apps) {
+      const btn = document.createElement("button");
+      btn.className = "app";
+      btn.type = "button";
+      btn.setAttribute("aria-label", app.title);
+      const ang = ((idx - (n - 1) / 2) * step * Math.PI) / 180;
+      btn.style.setProperty("--x", (R * Math.sin(ang)).toFixed(1) + "px");
+      btn.style.setProperty("--y", (-R * Math.cos(ang) - 4).toFixed(1) + "px");
+      idx++;
+      const tile = document.createElement("span");
+      tile.className = "tile";
+      const svg = APP_ICONS[app.icon];
+      if (svg) {
+        tile.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + svg + "</svg>";
+      } else {
+        const letter = document.createElement("span");
+        letter.className = "letter";
+        letter.textContent = (app.title || "?").charAt(0);
+        tile.appendChild(letter);
+      }
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = app.title;
+      btn.append(tile, label);
+      btn.addEventListener("click", () => launchApp(app));
+      appsEl.appendChild(btn);
+    }
+  }
+
+  (async () => {
+    if (!apiKey) return;
+    try {
+      const r = await fetch("/api/apps", { headers: { Authorization: "Bearer " + apiKey } });
+      if (r.ok) renderApps((await r.json()).apps || []);
+    } catch (e) { /* no app row */ }
+  })();
+
+  setState(STATE.IDLE);
+})();
+</script>
+</body>
+</html>
