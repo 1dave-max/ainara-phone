@@ -5,6 +5,11 @@ out, chat history and search, pick the AI model, and pick a US/UK voice. Add it 
 screen and it opens like an app — reachable anywhere over your own [Tailscale](https://tailscale.com)
 network, with no ports opened to the public internet.
 
+This bridge just connects your phone back to the same computer Ainara is already installed on — nothing
+runs in the cloud. Ainara itself is local-first: it can run entirely on local LLM providers, or you can
+point it at cloud providers (OpenAI, Anthropic, etc.) from its own settings, same as using it from your
+desktop. Either way, your data and the bridge's key never leave your own Tailscale network.
+
 This is the bridge that other Ainara phone skills (such as
 [ainara-football](https://github.com/1dave-max/ainara-football)'s `phone/` app) plug into for remote
 access — install this first if you want any of those working on your phone.
